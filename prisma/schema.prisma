@@ -1,0 +1,112 @@
+// This is your Prisma schema file for Q-Predict
+// Learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Auth ─────────────────────────────────────────────────────────────────────
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  password  String
+  role      Role     @default(OPERATOR)
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  predictions PredictionResult[]
+  reportJobs  QualityReportJob[]
+
+  @@map("users")
+}
+
+enum Role {
+  OPERATOR
+  MANAGER
+  ADMIN
+}
+
+// ─── Sensor & Prediction ──────────────────────────────────────────────────────
+model SensorReading {
+  id          String   @id @default(cuid())
+  sensorId    String
+  temperature Float?
+  pressure    Float?
+  vibration   Float?
+  humidity    Float?
+  speed       Float?
+  rawFeatures Json?
+  recordedAt  DateTime @default(now())
+
+  prediction PredictionResult?
+
+  @@index([sensorId])
+  @@index([recordedAt])
+  @@map("sensor_readings")
+}
+
+model PredictionResult {
+  id              String       @id @default(cuid())
+  sensorReadingId String?      @unique
+  probability     Float        // 0.0 – 1.0
+  threshold       Float        // user-set threshold at time of prediction
+  label           DefectLabel  // OK | DEFECT
+  confidence      Float        // abs(probability - threshold) normalised
+  modelVersion    String       @default("v1.0")
+  createdAt       DateTime     @default(now())
+  userId          String?
+
+  sensorReading SensorReading? @relation(fields: [sensorReadingId], references: [id])
+  user          User?          @relation(fields: [userId], references: [id])
+
+  @@index([label])
+  @@index([createdAt])
+  @@map("prediction_results")
+}
+
+enum DefectLabel {
+  OK
+  DEFECT
+}
+
+// ─── Threshold Configuration ──────────────────────────────────────────────────
+model ThresholdConfig {
+  id        String   @id @default(cuid())
+  value     Float    @default(0.5)
+  updatedAt DateTime @updatedAt
+  createdBy String?
+
+  @@map("threshold_configs")
+}
+
+// ─── Background Jobs ──────────────────────────────────────────────────────────
+model QualityReportJob {
+  id          String    @id @default(cuid())
+  status      JobStatus @default(PENDING)
+  payload     Json
+  result      Json?
+  failReason  String?
+  scheduledAt DateTime  @default(now())
+  startedAt   DateTime?
+  completedAt DateTime?
+  userId      String?
+
+  user User? @relation(fields: [userId], references: [id])
+
+  @@index([status])
+  @@index([scheduledAt])
+  @@map("quality_report_jobs")
+}
+
+enum JobStatus {
+  PENDING
+  ACTIVE
+  COMPLETED
+  FAILED
+}
